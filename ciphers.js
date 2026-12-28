@@ -3,6 +3,7 @@
   'use strict';
 
   const AZ = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ';
+  const SPANISH = 'ABCDEFGHIJKLMNÑOPQRSTUVWXYZ'; // xenocrypt tables have an Ñ column
 
   const MORSE = {
     A: '.-', B: '-...', C: '-.-.', D: '-..', E: '.', F: '..-.', G: '--.', H: '....', I: '..',
@@ -23,14 +24,14 @@
     k2: { name: 'K2 Aristocrat', use: 'aristo', kinds: ['K2'] },
     k3: { name: 'K3 Aristocrat', use: 'aristo', kinds: ['K3'] },
     patristocrat: { name: 'Patristocrat', use: 'aristo', kinds: ['K1', 'K2'] },
-    xenocrypt: { name: 'Xenocrypt', use: 'xeno', kinds: ['K1', 'K2'] },
+    xenocrypt: { name: 'Xenocrypt', use: 'xeno', kinds: ['K1', 'K2'], alphabet: SPANISH },
     checkerboard: { name: 'Checkerboard', use: 'checker' },
     morse: { name: 'Fractionated Morse', use: 'morse' }
   };
 
   /* ---------- helpers ---------- */
 
-  const lettersOnly = t => t.toUpperCase().replace(/[^A-Z]/g, '');
+  const lettersOnly = t => t.toUpperCase().replace(/[^A-ZÑ]/g, '');
   const mergeJ = t => t.replace(/J/g, 'I');
   const unique = t => [...new Set(t)].join('');
   const pick = (list, rng) => list[Math.floor(rng() * list.length)];
@@ -51,13 +52,13 @@
 
   /* ---------- K1, K2, K3 ---------- */
 
-  const keyedAlphabet = keyword => unique(lettersOnly(keyword) + AZ);
+  const keyedAlphabet = (keyword, abc = AZ) => unique(lettersOnly(keyword) + abc);
   const rotate = (row, s) => row.slice(s) + row.slice(0, s);
 
-  function monoRows(kind, keyword, s) {
-    const keyed = keyedAlphabet(keyword);
-    if (kind === 'K1') return { plain: rotate(keyed, s), cipher: AZ };
-    if (kind === 'K2') return { plain: AZ, cipher: rotate(keyed, s) };
+  function monoRows(kind, keyword, s, abc = AZ) {
+    const keyed = keyedAlphabet(keyword, abc);
+    if (kind === 'K1') return { plain: rotate(keyed, s), cipher: abc };
+    if (kind === 'K2') return { plain: abc, cipher: rotate(keyed, s) };
     if (kind === 'K3') return { plain: keyed, cipher: rotate(keyed, s) };
     throw new Error('unknown alphabet kind');
   }
@@ -77,10 +78,10 @@
 
   const hasSelfMap = rows => [...rows.plain].some((c, i) => c === rows.cipher[i]);
 
-  function validShifts(kind, keyword) {
+  function validShifts(kind, keyword, abc = AZ) {
     const out = [];
-    for (let s = kind === 'K3' ? 1 : 0; s < 26; s++) {
-      if (!hasSelfMap(monoRows(kind, keyword, s))) out.push(s);
+    for (let s = kind === 'K3' ? 1 : 0; s < abc.length; s++) {
+      if (!hasSelfMap(monoRows(kind, keyword, s, abc))) out.push(s);
     }
     return out;
   }
@@ -164,6 +165,13 @@
     return clean.slice(at[start], at[start + n - 1] + 1);
   }
 
+  // One whole word of the plaintext, at least 5 letters long when there is one.
+  function pickWord(text, rng) {
+    const words = text.toUpperCase().split(/[^A-Z]+/).filter(Boolean);
+    const long = words.filter(w => w.length >= 5);
+    return long.length ? pick(long, rng) : words.sort((a, b) => b.length - a.length)[0];
+  }
+
   /* ---------- grading ---------- */
 
   function editDistance(a, b) {
@@ -204,7 +212,7 @@
 
   /* ---------- puzzle generation ---------- */
 
-  // opts: {type, quotes, keywords, fives, question: message|keyword|random, hints, hardCrib, rng}
+  // opts: {type, quotes, keywords, fives, question: message|keyword|random, hints, hardCrib, patristocratCrib, rng}
   function generate(opts) {
     const rng = opts.rng || Math.random;
     const type = TYPES[opts.type];
@@ -234,10 +242,10 @@
       }
 
       const kind = pick(type.kinds, rng);
-      const shifts = validShifts(kind, keyword);
+      const shifts = validShifts(kind, keyword, type.alphabet);
       if (!shifts.length) continue;
       const shift = pick(shifts, rng);
-      const rows = monoRows(kind, keyword, shift);
+      const rows = monoRows(kind, keyword, shift, type.alphabet);
       let cipher = monoEncrypt(text, rows);
       let question = 'message';
       if (type.kinds.length === 1 && opts.question && opts.question !== 'message') {
@@ -252,6 +260,7 @@
           .map(c => [c, rows.plain[rows.cipher.indexOf(c)]])
         : [];
       const puzzle = { ...base, kind, question, plain: text, keyword, shift, rows, cipher, given };
+      if (opts.type === 'patristocrat' && opts.patristocratCrib) puzzle.crib = pickWord(text, rng);
       if (quote.translation_b64) puzzle.translation = decodeB64(quote.translation_b64);
       return puzzle;
     }
@@ -259,7 +268,7 @@
   }
 
   const api = {
-    AZ, MORSE, TRIOS, TYPES, lettersOnly, mergeJ, unique, decodeB64,
+    AZ, SPANISH, MORSE, TRIOS, TYPES, lettersOnly, mergeJ, unique, decodeB64,
     keyedAlphabet, rotate, monoRows, monoEncrypt, monoDecrypt, hasSelfMap, validShifts,
     missingKeywordLetters, groupFives, buildChains,
     polybiusSquare, checkerEncrypt, checkerDecrypt, checkerCovers,

@@ -54,11 +54,11 @@ check('quote bank counts', () => bank('aristo').length === 100 && bank('checker'
   bank('morse').length === 30 && bank('xeno').length === 40 && new Set(QUOTE_BANK.map(q => q.id)).size === 200);
 
 /* Every quote, every keyword, every allowed shift */
-const allRows = kind => KEYWORDS.map(k => C.validShifts(kind, k).map(s => C.monoRows(kind, k, s)));
+const allRows = (kind, abc) => KEYWORDS.map(k => C.validShifts(kind, k, abc).map(s => C.monoRows(kind, k, s, abc)));
 for (const [use, kinds] of [['aristo', ['K1', 'K2', 'K3']], ['xeno', ['K1', 'K2']]]) {
   for (const kind of kinds) {
     check(`${kind} round trip, no self-mapping: ${use}`, () => {
-      const sets = allRows(kind);
+      const sets = allRows(kind, use === 'xeno' ? C.SPANISH : C.AZ);
       return perQuote(use, t => sets.length === KEYWORDS.length && sets.every(set => set.length > 0 && set.every(rows => {
         const c = C.monoEncrypt(t, rows);
         if (C.monoDecrypt(c, rows) !== t || c.length !== t.length) return false;
@@ -118,6 +118,16 @@ check('patristocrat and xenocrypt: K1/K2 only, message only', () => ['patristocr
     (t === 'patristocrat' || !!p.translation))));
 check('hints: 3 true mappings, none when off', () => many(300, i => gen('k2', { hints: i % 2 === 0 }), p =>
   p.given.length === 0 || (p.given.length === 3 && p.given.every(([c, pl]) => p.cipher.includes(c) && C.monoDecrypt(c, p.rows) === pl))) );
+check('xenocrypts use the 27-letter alphabet', () => {
+  let withEnye = 0;
+  const bad = many(300, () => gen('xenocrypt'), p => {
+    if (p.cipher.includes('Ñ')) withEnye++;
+    return p.rows.plain.length === 27 && p.rows.cipher.length === 27 && C.monoDecrypt(p.cipher, p.rows) === p.plain;
+  });
+  return withEnye ? bad : ['no Ñ in any ciphertext'];
+});
+check('patristocrat crib is a word of the plaintext, and optional', () => many(300, i => gen('patristocrat', { patristocratCrib: i % 2 === 0 }), p =>
+  p.crib === undefined || (p.crib.length >= 5 && p.plain.split(/[^A-Z]+/).includes(p.crib))));
 for (const hard of [false, true]) {
   check(`cribs, ${hard ? 'hard' : 'easy'}`, () => many(1000, () => gen('morse', { hardCrib: hard }), p =>
     C.lettersOnly(p.crib).length >= 4 && (hard ? p.plain.includes(p.crib) : p.plain.startsWith(p.crib)) &&

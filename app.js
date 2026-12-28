@@ -35,7 +35,7 @@
 
   const KEY = 'codebusters-practice-v1';
   const state = {
-    settings: { types: ['k1', 'k2'], mixed: true, question: 'message', hints: false, hardCrib: false, setSize: 5 },
+    settings: { types: ['k1', 'k2'], mixed: true, question: 'message', hints: false, patristocratCrib: true, hardCrib: false, setSize: 5 },
     seen: {}, last: {}, stats: []
   };
   const isRecord = r => r && typeof r === 'object' && Object.hasOwn(C.TYPES, r.type) &&
@@ -69,7 +69,8 @@
     const pool = C.rotationPool(all.map(q => q.id), state.seen[use] || [], state.last[use]);
     const p = C.generate({
       type, quotes: all.filter(q => pool.ids.includes(q.id)), keywords: KEYWORDS, fives: FIVE_LETTER_KEYWORDS,
-      question: state.settings.question, hints: state.settings.hints, hardCrib: state.settings.hardCrib
+      question: state.settings.question, hints: state.settings.hints, hardCrib: state.settings.hardCrib,
+      patristocratCrib: state.settings.patristocratCrib
     });
     state.seen[use] = pool.newCycle ? [p.quoteId] : [...(state.seen[use] || []), p.quoteId];
     state.last[use] = p.quoteId;
@@ -86,7 +87,7 @@
   /* ---------- keyboard movement between single-letter boxes ---------- */
 
   // o.get(i), o.set(i, letter or ''), o.full: box to visit once this group is filled,
-  // o.near: every box reachable with the arrow keys (default: this group)
+  // o.enye: accept Ñ. o.near: every box reachable with the arrow keys (default: this group)
   function bindBoxes(inputs, o) {
     let typedAt = -1; // box typed in just before focus jumped ahead, so Backspace can undo it
     const near = () => (o.near ? o.near() : inputs);
@@ -99,7 +100,9 @@
       el.addEventListener('focus', () => { el.select(); if (o.focus) o.focus(i); });
       el.addEventListener('mousedown', () => { typedAt = -1; });
       el.addEventListener('input', e => {
-        const ch = (e.data || el.value).toUpperCase().replace(/[^A-Z]/g, '').slice(-1);
+        let typed = (e.data || el.value).toUpperCase();
+        if (o.enye) typed = typed.replace(/;/g, 'Ñ'); // where Ñ sits on a Spanish keyboard
+        const ch = typed.replace(o.enye ? /[^A-ZÑ]/g : /[^A-Z]/g, '').slice(-1);
         if (!ch) { o.set(i, el.value ? o.get(i) : ''); return; }
         o.set(i, ch);
         let j = nextEmpty(i, 1);
@@ -152,7 +155,21 @@
 
   // Splits ciphertext into unbreakable words. cell(letter) makes a letter cell.
   const layoutWords = (cipher, cell) => cipher.split(' ').map(w => h('span', { class: 'word' },
-    [...w].map(ch => (/[A-Z]/.test(ch) ? cell(ch) : h('span', { class: 'cell punct' }, h('span', { class: 'c' }, ch))))));
+    [...w].map(ch => (/[A-ZÑ]/.test(ch) ? cell(ch) : h('span', { class: 'cell punct' }, h('span', { class: 'c' }, ch))))));
+
+  const alphabetOf = p => [...(C.TYPES[p.type].alphabet || C.AZ)];
+  // Laid out like the paper: K2 has the replacement row on top, the others have it at the bottom.
+  function frequencyTable(p, heads, replacements) {
+    const letters = [...C.lettersOnly(p.cipher)];
+    const head = row(p.kind, heads);
+    const count = row('Frequency', alphabetOf(p).map(c => td(String(letters.filter(x => x === c).length || ''), 'count')));
+    const mine = row('Replacement', replacements);
+    return table26(...(p.kind === 'K2' ? [mine, head, count] : [head, count, mine]));
+  }
+
+  // Five pairs to a group.
+  const groupPairs = cells => Array.from({ length: Math.ceil(cells.length / 5) }, (_, i) =>
+    h('span', { class: 'word' }, cells.slice(i * 5, i * 5 + 5)));
 
   /* Each solving screen returns:
      el, focus(), lock(), errors() for grading, stray() = wrong letters among those entered so far */
@@ -163,6 +180,7 @@
     const map = {}; // my entries: cipher letter -> plain letter
     const letters = [...C.lettersOnly(p.cipher)];
     const truth = [...C.lettersOnly(p.plain)];
+    const ABC = alphabetOf(p);
     const cells = [];
     const text = h('div', { class: 'cipher' }, layoutWords(p.cipher, ch => {
       const input = box(`Plain letter for cipher ${ch}`);
@@ -171,13 +189,10 @@
       return cell;
     }));
 
-    const freqHead = AZ.map(c => td(c));
-    const freqIn = AZ.map(c => box(`Replacement for cipher ${c}`));
+    const freqHead = ABC.map(c => td(c));
+    const freqIn = ABC.map(c => box(`Replacement for cipher ${c}`));
     const freqTd = freqIn.map(i => h('td', {}, i));
-    const freq = table26(
-      row('Cipher', freqHead),
-      row('Count', AZ.map(c => { const n = letters.filter(x => x === c).length; return td(String(n), n ? '' : 'zero'); })),
-      row('My letter', freqTd));
+    const freq = frequencyTable(p, freqHead, freqTd);
 
     let sortBy = 'cipher', current = '';
     const strip = h('div');
@@ -191,25 +206,29 @@
       refresh();
     });
 
-    const keyInput = p.question === 'keyword' && h('input', {
-      type: 'text', autocomplete: 'off', spellcheck: 'false', 'aria-label': 'Keyword',
-      onkeydown: e => { if (e.key === 'Enter' && !e.ctrlKey && keyInput.value.trim()) ui.submit(); }
-    });
+    // Always the same number of boxes, so the keyword's length is not given away.
+    const keyBoxes = p.question === 'keyword' && Array.from({ length: Math.max(...KEYWORDS.map(k => k.length)) },
+      (_, i) => box(`Keyword letter ${i + 1}`));
+    const keyword = () => keyBoxes.map(b => b.value).join('');
+    if (keyBoxes) {
+      bindBoxes(keyBoxes, { get: i => keyBoxes[i].value, set: (i, ch) => { keyBoxes[i].value = ch; } });
+      keyBoxes.forEach(b => b.addEventListener('keydown', e => { if (e.key === 'Enter' && !e.ctrlKey && keyword()) ui.submit(); }));
+    }
 
     function refresh() {
       const byPlain = {};
-      for (const c of AZ) if (map[c]) (byPlain[map[c]] = byPlain[map[c]] || []).push(c);
+      for (const c of ABC) if (map[c]) (byPlain[map[c]] = byPlain[map[c]] || []).push(c);
       const clash = c => !!map[c] && byPlain[map[c]].length > 1;
       const mark = (el, c) => {
         el.classList.toggle('same', c === current);
         el.classList.toggle('bad', clash(c));
       };
       cells.forEach(({ cell, input }, i) => { input.value = map[letters[i]] || ''; mark(cell, letters[i]); });
-      AZ.forEach((c, i) => { freqIn[i].value = map[c] || ''; mark(freqTd[i], c); freqHead[i].classList.toggle('same', c === current); });
+      ABC.forEach((c, i) => { freqIn[i].value = map[c] || ''; mark(freqTd[i], c); freqHead[i].classList.toggle('same', c === current); });
       sorters.forEach((b, i) => b.setAttribute('aria-pressed', String((i ? 'plain' : 'cipher') === sortBy)));
       strip.replaceChildren(sortBy === 'cipher'
-        ? table26(row('Cipher', AZ.map(c => td(c))), row('Plain', AZ.map(c => td(map[c] || '', clash(c) ? 'bad' : ''))))
-        : table26(row('Plain', AZ.map(c => td(c))), row('Cipher', AZ.map(c => td((byPlain[c] || []).join(''), byPlain[c] && byPlain[c].length > 1 ? 'bad' : '')))));
+        ? table26(row('Cipher', ABC.map(c => td(c))), row('Plain', ABC.map(c => td(map[c] || '', clash(c) ? 'bad' : ''))))
+        : table26(row('Plain', ABC.map(c => td(c))), row('Cipher', ABC.map(c => td((byPlain[c] || []).join(''), byPlain[c] && byPlain[c].length > 1 ? 'bad' : '')))));
       if (chainsOn) {
         const { chains, clashes } = C.buildChains(map);
         chainOut.replaceChildren(
@@ -220,33 +239,33 @@
     }
 
     const bind = (inputs, list) => bindBoxes(inputs, {
+      enye: p.type === 'xenocrypt',
       get: i => map[list[i]] || '',
       set: (i, ch) => { map[list[i]] = ch; refresh(); },
       focus: i => { current = list[i]; refresh(); }
     });
     const inputs = cells.map(c => c.input);
     bind(inputs, letters);
-    bind(freqIn, AZ);
+    bind(freqIn, ABC);
     refresh();
 
     const answer = () => letters.map(c => map[c] || '');
-    const keyword = () => C.lettersOnly(keyInput.value);
     return {
       el: [
-        keyInput && h('label', { class: 'row answerline' }, 'Keyword', keyInput),
+        keyBoxes && h('div', { class: 'keybox' }, h('strong', {}, 'Enter the Keyword here'), h('div', { class: 'word' }, keyBoxes.map(b => h('span', { class: 'cell' }, b))), h('strong', {}, 'Cipher:')),
         text,
         h('div', { class: 'tool' }, freq),
         h('div', { class: 'tool' }, h('div', { class: 'row' }, h('h2', {}, 'Alphabet strip'), sorters, chainButton), strip, chainOut)
       ],
       focus: () => inputs[0].focus(),
       lock() {
-        [...inputs, ...freqIn, keyInput].forEach(i => { if (i) i.disabled = true; });
+        [...inputs, ...freqIn, ...(keyBoxes || [])].forEach(i => { i.disabled = true; });
         current = '';
         refresh();
         cells.forEach(({ cell }, i) => cell.classList.toggle('bad', !!map[letters[i]] && map[letters[i]] !== truth[i]));
       },
-      errors: () => (keyInput ? C.editDistance(keyword(), p.keyword) : answer().filter((a, i) => a !== truth[i]).length),
-      stray: () => (keyInput ? (keyword() ? C.editDistance(keyword(), p.keyword) : 0) : answer().filter((a, i) => a && a !== truth[i]).length)
+      errors: () => (keyBoxes ? C.editDistance(keyword(), p.keyword) : answer().filter((a, i) => a !== truth[i]).length),
+      stray: () => (keyBoxes ? (keyword() ? C.editDistance(keyword(), p.keyword) : 0) : answer().filter((a, i) => a && a !== truth[i]).length)
     };
   }
 
@@ -299,7 +318,7 @@
 
     return {
       el: h('div', { class: 'split' },
-        h('div', { class: 'cipher pairs' }, cells.map(c => c.cell)),
+        h('div', { class: 'cipher pairs' }, groupPairs(cells.map(c => c.cell))),
         h('div', { class: 'tool' }, squareTable(cols, rows, inner), listB, lists)),
       focus: () => inputs[0].focus(),
       lock() {
@@ -410,23 +429,26 @@
 
   const SCREENS = { k1: monoScreen, k2: monoScreen, k3: monoScreen, patristocrat: monoScreen, xenocrypt: monoScreen, checkerboard: checkerScreen, morse: morseScreen };
 
+  // Worded like a competition paper.
   function promptFor(p) {
-    const strong = t => h('strong', {}, t);
+    const ask = t => h('strong', {}, ` ${t}`);
     const mono = t => h('span', { class: 'mono' }, t);
+    const says = ask('What does it say?');
     if (p.type === 'checkerboard') {
-      return [strong('Decode the message.'), ' The Polybius key is ', mono(p.polyKey),
-        '. J is merged into I. Each pair is a row letter, then a column letter; the row and column keywords are five-letter words.'];
+      return ['This quote has been encoded as a Checkerboard with a polybius key of ', mono(p.polyKey), '.', says];
     }
     if (p.type === 'morse') {
-      return [strong('Decode the message.'),
-        p.hardCrib ? ' Somewhere in it, the plaintext contains ' : ' The plaintext starts with ', mono(p.crib), '.'];
+      return ['This phrase has been encoded as a Fractionated Morse. You are told that the deciphered text ',
+        p.hardCrib ? 'contains ' : 'starts with ', mono(p.crib), '.', says];
     }
-    const alphabet = p.type === 'patristocrat' || p.type === 'xenocrypt' ? ` It uses a ${p.kind} alphabet.` : '';
+    const using = ` using a ${p.kind} alphabet.`;
     return [
-      strong(p.question === 'keyword' ? 'Find the keyword.' : 'Decode the message.'),
-      p.question === 'keyword' ? ` Your answer is the original keyword of the ${p.kind} alphabet, with any repeated letters.` : alphabet,
-      p.type === 'xenocrypt' && ' The plaintext is Spanish and the keyword is English.',
-      p.given.length > 0 && [' Given (cipher = plain): ', mono(p.given.map(([c, pl]) => `${c} = ${pl}`).join(', ')), '.']
+      p.type === 'patristocrat' ? `This phrase has been encoded using the Patristocrat Cipher${using}`
+        : p.type === 'xenocrypt' ? `This is a quote in Spanish, written as a Xenocrypt${using}`
+          : `This quote has been encoded as an Aristocrat${using}`,
+      p.crib && [' You are told that the cipher contains ', mono(p.crib), '.'],
+      p.given.length > 0 && [' You are told that (cipher = plain) ', mono(p.given.map(([c, pl]) => `${c} = ${pl}`).join(', ')), '.'],
+      p.question === 'keyword' ? ask(`What was the ${p.kind} Keyword used to encode it?`) : says
     ];
   }
 
@@ -575,7 +597,8 @@
         choose('Fractionated Morse crib', 'set-crib', [['easy', 'Easy: starts the message'], ['hard', 'Hard: position not given']],
           s.hardCrib ? 'hard' : 'easy', v => { s.hardCrib = v === 'hard'; }),
         toggle('mixed', 'Mixed: pick randomly from the checked types (off: take them in turn)'),
-        toggle('hints', 'Hints: give 3 letter mappings on aristocrats, patristocrats and xenocrypts (counts as 1 hint)'))),
+        toggle('hints', 'Hints: give 3 letter mappings on aristocrats, patristocrats and xenocrypts (counts as 1 hint)'),
+        toggle('patristocratCrib', 'Patristocrat crib: give one word of the plaintext'))),
       h('div', { class: 'row' }, start, error),
       h('fieldset', {}, h('legend', {}, 'Paper mode'), h('div', { class: 'row' },
         h('label', { for: 'set-n' }, 'Puzzles'), size, printB,
@@ -671,24 +694,22 @@
   }
 
   function paperBody(p) {
-    const blank = () => h('span', { class: 'blank' });
-    const cell = (cls, ...parts) => h('span', { class: `cell ${cls}` }, h('span', { class: 'c' }, parts[0]), blank());
     const empty = n => Array.from({ length: n }, () => td(''));
     if (p.type === 'checkerboard') {
-      return [h('div', { class: 'cipher pairs' }, p.pairs.map(x => cell('pair', x))),
-        squareTable(Array(5).fill(''), Array(5).fill(''), Array(25).fill(''))];
+      return h('div', { class: 'paper pairs' }, squareTable(Array(5).fill(''), Array(5).fill(''), Array(25).fill('')),
+        (p.pairs.join(' ').match(/(?:.. ?){1,5}/g) || []).map(g => [h('span', { class: 'pairgroup' }, g.trim()), ' ']));
     }
     if (p.type === 'morse') {
       return [table26(row('Letter', empty(26)), ...trioRows()),
         h('div', { class: 'cipher fmtext' }, [...p.cipher].map(c =>
-          h('span', { class: 'cell fm' }, h('span', { class: 'c' }, c), h('span', { class: 'trio' }), blank())))];
+          h('span', { class: 'cell fm' }, h('span', { class: 'c' }, c), h('span', { class: 'trio' }), h('span', { class: 'blank' }))))];
     }
-    const letters = [...C.lettersOnly(p.cipher)];
     return [
-      p.question === 'keyword' && h('p', {}, 'Keyword: ______________________________'),
-      h('div', { class: 'cipher' }, layoutWords(p.cipher, c => cell('', c))),
-      table26(row('Cipher', AZ.map(c => td(c))),
-        row('Count', AZ.map(c => td(String(letters.filter(x => x === c).length || '')))), row('Letter', empty(26)))];
+      p.question === 'keyword' && [h('strong', {}, 'Enter the Keyword here'),
+        h('table', { class: 'keyrow' }, h('tbody', {}, h('tr', {}, empty(Math.max(...KEYWORDS.map(k => k.length)))))),
+        h('strong', {}, 'Cipher:')],
+      h('div', { class: 'paper' }, p.cipher),
+      frequencyTable(p, alphabetOf(p).map(c => td(c)), alphabetOf(p).map(() => td('')))];
   }
 
   /* ---------- resources ---------- */
