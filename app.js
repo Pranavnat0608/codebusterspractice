@@ -316,13 +316,30 @@
       lists.replaceChildren(h('div', {}, `First letters: ${distinct(0)}`), h('div', {}, `Second letters: ${distinct(1)}`));
     });
 
+    // Reads only the grid as typed, right or wrong, so it gives nothing away and is not a hint.
+    const fillNote = h('div', { class: 'muted', role: 'status' });
+    const fillB = button('Autofill from my grid', () => {
+      const values = group => group.map(b => b.value);
+      const top = values(cols), side = values(rows), square = values(inner);
+      if ([...top, ...side, ...square].some(v => !v)) { fillNote.textContent = 'Fill in every box of the grid first.'; return; }
+      if (new Set(top).size < 5 || new Set(side).size < 5) { fillNote.textContent = 'A row or column letter is repeated.'; return; }
+      let missing = 0;
+      for (const pair of p.pairs) {
+        const r = side.indexOf(pair[0]), c = top.indexOf(pair[1]);
+        if (r < 0 || c < 0) missing++;
+        map[pair] = r < 0 || c < 0 ? '' : square[r * 5 + c];
+      }
+      fillNote.textContent = missing ? `${plural(missing, 'pair')} not on your grid, left blank.` : '';
+      refresh();
+    }, { title: 'Decodes every pair with the grid you typed. Not a hint.' });
+
     return {
       el: h('div', { class: 'split' },
         h('div', { class: 'cipher pairs' }, groupPairs(cells.map(c => c.cell))),
-        h('div', { class: 'tool' }, squareTable(cols, rows, inner), listB, lists)),
+        h('div', { class: 'tool' }, squareTable(cols, rows, inner), fillB, fillNote, listB, lists)),
       focus: () => inputs[0].focus(),
       lock() {
-        [...inputs, ...cols, ...rows, ...inner, listB].forEach(i => { i.disabled = true; });
+        [...inputs, ...cols, ...rows, ...inner, listB, fillB].forEach(i => { i.disabled = true; });
         current = '';
         refresh();
         cells.forEach(({ cell }, i) => cell.classList.toggle('bad', !!map[p.pairs[i]] && C.mergeJ(map[p.pairs[i]]) !== truth[i]));
