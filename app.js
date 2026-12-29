@@ -280,6 +280,12 @@
   function checkerScreen(p, ui) {
     const truth = [...C.mergeJ(C.lettersOnly(p.plain))];
     const map = {}; // my entries: pair -> plain letter
+    // I and J share a square, so either one shows as I/J.
+    const put = (input, ch) => {
+      const both = ch === 'I' || ch === 'J' || ch === 'I/J';
+      input.value = both ? 'I/J' : ch;
+      input.classList.toggle('ij', both);
+    };
     let current = '';
     const cells = p.pairs.map(pair => {
       const input = box(`Plain letter for pair ${pair}`);
@@ -289,7 +295,7 @@
     const pairsNow = () => p.pairs.map(x => map[x] || '');
     function refresh() {
       cells.forEach(({ cell, input }, i) => {
-        input.value = map[p.pairs[i]] || '';
+        put(input, map[p.pairs[i]] || '');
         cell.classList.toggle('same', p.pairs[i] === current);
       });
     }
@@ -305,7 +311,7 @@
     const inner = make(25, i => `Grid row ${Math.floor(i / 5) + 1} column ${(i % 5) + 1}`);
     const near = () => [...cols, ...rows.flatMap((r, i) => [r, ...inner.slice(i * 5, i * 5 + 5)])];
     for (const group of [cols, rows, inner]) {
-      bindBoxes(group, { near, full: () => [...cols, ...rows, ...inner].find(b => !b.value), get: i => group[i].value, set: (i, ch) => { group[i].value = ch; } });
+      bindBoxes(group, { near, full: () => [...cols, ...rows, ...inner].find(b => !b.value), get: i => group[i].value, set: (i, ch) => { if (group === inner) put(group[i], ch); else group[i].value = ch; } });
     }
 
     const lists = h('div', { class: 'mono', 'aria-live': 'polite' });
@@ -327,7 +333,7 @@
       for (const pair of p.pairs) {
         const r = side.indexOf(pair[0]), c = top.indexOf(pair[1]);
         if (r < 0 || c < 0) missing++;
-        map[pair] = r < 0 || c < 0 ? '' : square[r * 5 + c];
+        map[pair] = r < 0 || c < 0 ? '' : square[r * 5 + c][0]; // I/J is kept as I
       }
       fillNote.textContent = missing ? `${plural(missing, 'pair')} not on your grid, left blank.` : '';
       refresh();

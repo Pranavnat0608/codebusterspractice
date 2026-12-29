@@ -109,6 +109,7 @@ input.box:disabled { opacity: 1; color: var(--ink); -webkit-text-fill-color: cur
 .square th, .square td { width: 32px; height: 30px; padding: 0; border: 1px solid var(--line); background: var(--panel); }
 .square .corner { border: 0; background: none; }
 .square input.box { border: 0; border-radius: 0; height: 29px; background: transparent; }
+.square input.box.ij, .pair input.box.ij { font-size: 13px; letter-spacing: -1px; }
 
 /* Fractionated Morse */
 .grid26 td.sym { height: 19px; line-height: 17px; border-top: 0; border-bottom: 0; font-size: 16px; }
